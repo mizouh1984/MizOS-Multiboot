@@ -1,7 +1,7 @@
 {
-  "version": "1.4.4",
+  "version": "1.4.5",
   "name": "MizOs Multiboot",
-  "ipk_url": "https://github.com/mizouh1984/MizOS-Multiboot/releases/download/v1.4.4/enigma2-plugin-extensions-mizos-multiboot_1.4.4_all.ipk",
-  "deb_url": "https://github.com/mizouh1984/MizOS-Multiboot/releases/download/v1.4.4/enigma2-plugin-extensions-mizos-multiboot_1.4.4_all.deb",
-  "updated_at": "2026-12-31T22:06:09Z"
+  "ipk_url": "https://github.com/mizouh1984/MizOS-Multiboot/releases/download/v1.4.5/enigma2-plugin-extensions-mizos-multiboot_1.4.5_all.ipk",
+  "deb_url": "https://github.com/mizouh1984/MizOS-Multiboot/releases/download/v1.4.5/enigma2-plugin-extensions-mizos-multiboot_1.4.5_all.deb",
+  "updated_at": "2026-12-31T22:24:21Z"
 }
