@@ -26,6 +26,7 @@ from .multiboot_engine import MizOSMultibootEngine, discover_storage_devices
 from .install_image import MizOSInstallScreen
 from .boot_selector import MizOSBootSelector
 from .settings_screen import MizOSSettingsScreen, init_mizos_config
+from .updater import MizOSUpdaterScreen
 
 init_mizos_config()
 
@@ -164,7 +165,7 @@ class MizOSMultibootScreen(Screen):
                 "yellow": self.open_installer,
                 "blue": self.open_tools_menu,
                 "menu": self.open_settings,
-                "showEventInfo": self.open_scan_report,
+                "showEventInfo": self.open_updater,
                 "displayHelp": self.open_scan_report,
                 "up": self.move_up,
                 "down": self.move_down,
@@ -244,6 +245,10 @@ class MizOSMultibootScreen(Screen):
             return
         try:
             self.engine.set_next_boot(image_id)
+            handoffs = self.engine.get_last_boot_handoff() if hasattr(self.engine, "get_last_boot_handoff") else []
+            if image_id != "flash" and not handoffs:
+                self.session.open(MessageBox, _("boot_no_handoff"), MessageBox.TYPE_WARNING)
+                return
             try:
                 self.session.open(TryQuitMainloop, 2)
             except Exception:
@@ -284,11 +289,15 @@ class MizOSMultibootScreen(Screen):
     def open_scan_report(self):
         self.session.openWithCallback(lambda _res: self.refresh_list(), MizOSScanReportScreen, self.engine)
 
+    def open_updater(self):
+        self.session.open(MizOSUpdaterScreen)
+
     def open_settings(self):
         self.session.openWithCallback(lambda _res: self.refresh_list(), MizOSSettingsScreen)
 
     def open_tools_menu(self):
         options = [
+            (_("btn_update"), "auto_update"),
             (_("startup_hub_title"), "startup_hub"),
             (_("startup_opt_egami"), "open_egami"),
             (_("egami_hide_menu"), "egami_hide_menu"),
@@ -312,7 +321,9 @@ class MizOSMultibootScreen(Screen):
         sel = self["list"].getCurrent()
         target_id = sel[1] if sel else None
 
-        if action == "startup_hub":
+        if action == "auto_update":
+            self.open_updater()
+        elif action == "startup_hub":
             self.session.openWithCallback(
                 lambda res: _dispatch_after_hub(self.session, self.engine, self.images, res),
                 MizOSStartupHub,

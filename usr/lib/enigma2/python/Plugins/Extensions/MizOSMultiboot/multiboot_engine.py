@@ -788,6 +788,66 @@ class MizOSMultibootEngine(object):
             return "kexec"
         return "pivot_root"
 
+    def _handoff_links_file(self):
+        return os.path.join(self.meta_dir, "handoff_links.json")
+
+    def _record_handoff_link(self, image_id, link_path):
+        try:
+            data = {}
+            fp = self._handoff_links_file()
+            if os.path.isfile(fp):
+                with open(fp, "r") as handle:
+                    data = json.load(handle)
+            lst = data.get(image_id, [])
+            if link_path not in lst:
+                lst.append(link_path)
+            data[image_id] = lst
+            with open(fp, "w") as handle:
+                json.dump(data, handle, indent=2)
+        except Exception:
+            pass
+
+    def _cleanup_handoff_links(self, image_id):
+        try:
+            fp = self._handoff_links_file()
+            if not os.path.isfile(fp):
+                return
+            with open(fp, "r") as handle:
+                data = json.load(handle)
+            for lp in data.pop(image_id, []):
+                if os.path.islink(lp):
+                    try:
+                        os.unlink(lp)
+                    except Exception:
+                        pass
+            with open(fp, "w") as handle:
+                json.dump(data, handle, indent=2)
+        except Exception:
+            pass
+
+    def _ensure_loader_slot_link(self, loader_dir, slot_name, target_path, image_id):
+        """Ensure a symlink exists inside loader_dir so the active bootloader can boot images stored in MizOS."""
+        cand = os.path.join(loader_dir, slot_name)
+        try:
+            if os.path.realpath(target_path) == os.path.realpath(cand):
+                return slot_name
+            if os.path.islink(cand):
+                if os.path.realpath(cand) != os.path.realpath(target_path):
+                    os.unlink(cand)
+                    os.symlink(target_path, cand)
+                self._record_handoff_link(image_id, cand)
+                return slot_name
+            if not os.path.exists(cand):
+                os.symlink(target_path, cand)
+                self._record_handoff_link(image_id, cand)
+                return slot_name
+        except Exception:
+            return None
+        return None
+
+    def get_last_boot_handoff(self):
+        return list(getattr(self, "last_boot_handoff", []))
+
     def set_next_boot(self, image_id):
         target_path = "/media/flash"
         if image_id != "flash":
@@ -798,28 +858,45 @@ class MizOSMultibootEngine(object):
                 target_path = os.path.join(self.root_dir, image_id)
             if not os.path.isdir(target_path):
                 raise RuntimeError("Image directory not found: %s" % target_path)
+            if not (os.path.isdir(os.path.join(target_path, "etc")) and os.path.isdir(os.path.join(target_path, "usr"))):
+                raise RuntimeError("Invalid rootfs (missing /etc or /usr): %s" % target_path)
 
         self._write_text(self.nextboot_file, image_id)
         self._write_text(self.nextboot_path_file, target_path)
+        handoffs = []
 
-        # Also sync OpenMultiboot nextboot if image lives in open-multiboot
-        for omb_name in ("open-multiboot", "omb"):
-            omb_meta = os.path.join(self.mount_point, omb_name, ".omb")
-            if os.path.isdir(omb_meta):
-                if image_id == "flash":
-                    self._write_text(os.path.join(omb_meta, "nextboot"), "flash")
-                elif ("/" + omb_name + "/") in target_path:
-                    self._write_text(os.path.join(omb_meta, "nextboot"), os.path.basename(target_path))
+        # 1. Sync EGAMI Boot (supports both EgamiBootI images AND cross-folder MizOS images via safe symlink!)
+        if self._sync_egami_nextboot(target_path, image_id):
+            handoffs.append("egami")
 
-        # Also sync EGAMI Boot nextboot marker safely when present
-        self._sync_egami_nextboot(target_path, image_id)
+        # 2. Sync OpenMultiboot (supports cross-folder MizOS images via safe symlink!)
+        if self._sync_omb_nextboot(target_path, image_id):
+            handoffs.append("openmultiboot")
+
+        # 3. Sync NeoBoot (supports cross-folder MizOS images via safe symlink!)
+        if self._sync_neoboot_nextboot(target_path, image_id):
+            handoffs.append("neoboot")
 
         active_engine = self.resolve_engine()
         if active_engine == "startup":
-            self._update_startup_file(target_path, image_id)
+            if self._update_startup_file(target_path, image_id):
+                handoffs.append("startup")
         elif active_engine == "kexec":
             self._prepare_kexec_config(target_path, image_id)
+            handoffs.append("kexec")
 
+        self.last_boot_handoff = handoffs
+        try:
+            with open("/tmp/mizos_boot.log", "a") as handle:
+                handle.write("%s id=%s path=%s engine=%s handoffs=%s\n" % (
+                    time.strftime("%Y-%m-%d %H:%M:%S"), image_id, target_path, active_engine, ",".join(handoffs) or "NONE"
+                ))
+        except Exception:
+            pass
+        try:
+            os.system("sync")
+        except Exception:
+            pass
         return active_engine
 
     def detect_egami_boot(self):
@@ -926,38 +1003,95 @@ class MizOSMultibootEngine(object):
         return "\n".join(lines)
 
     def _sync_egami_nextboot(self, target_path, image_id):
-        """Keep EGAMI Boot's selected marker in sync when EGAMI Boot is present."""
-        egami_val = "Flash" if image_id == "flash" else os.path.basename(target_path.rstrip("/"))
+        """Hand off next boot to EGAMI Boot — symlinks cross-folder MizOS images into EgamiBootI cleanly."""
+        synced = False
+        slot_name = "Flash" if image_id == "flash" else os.path.basename(target_path.rstrip("/"))
         for mount in self._candidate_mounts():
             for rel in ("EgamiBoot/EgamiBootI", "egamiboot/EgamiBootI"):
                 egi = _find_case_insensitive_subdir(mount, rel)
                 if not egi:
                     continue
-                is_egami_target = (image_id == "flash") or (os.path.realpath(egi) in os.path.realpath(target_path))
-                if not is_egami_target:
-                    continue
+                if image_id == "flash":
+                    chosen = "Flash"
+                else:
+                    chosen = self._ensure_loader_slot_link(egi, slot_name, target_path, image_id)
+                    if not chosen:
+                        continue
                 for marker_name in (".selected", "nextboot"):
                     marker_path = os.path.join(egi, marker_name)
                     if os.path.isfile(marker_path) or marker_name == ".selected":
-                        self._write_text(marker_path, egami_val)
+                        self._write_text(marker_path, chosen)
+                        synced = True
             for rel in ("EgamiBoot/.egamiboot", "egamiboot/.egamiboot"):
                 emeta = _find_case_insensitive_subdir(mount, rel)
-                if emeta and (image_id == "flash" or "egami" in target_path.lower()):
-                    self._write_text(os.path.join(emeta, "nextboot"), "flash" if image_id == "flash" else egami_val)
+                if emeta:
+                    if image_id == "flash":
+                        self._write_text(os.path.join(emeta, "nextboot"), "flash")
+                        synced = True
+                    elif synced:
+                        self._write_text(os.path.join(emeta, "nextboot"), slot_name)
+        return synced
+
+    def _sync_omb_nextboot(self, target_path, image_id):
+        """Hand off next boot to OpenMultiboot if installed."""
+        synced = False
+        slot_name = os.path.basename(target_path.rstrip("/"))
+        for mount in self._candidate_mounts():
+            for omb_name in ("open-multiboot", "omb"):
+                omb_dir = _find_case_insensitive_subdir(mount, omb_name)
+                if not omb_dir:
+                    continue
+                omb_meta = os.path.join(omb_dir, ".omb")
+                if not os.path.isdir(omb_meta):
+                    continue
+                if image_id == "flash":
+                    self._write_text(os.path.join(omb_meta, "nextboot"), "flash")
+                    synced = True
+                else:
+                    chosen = self._ensure_loader_slot_link(omb_dir, slot_name, target_path, image_id)
+                    if chosen:
+                        self._write_text(os.path.join(omb_meta, "nextboot"), chosen)
+                        synced = True
+        return synced
+
+    def _sync_neoboot_nextboot(self, target_path, image_id):
+        """Hand off next boot to NeoBoot if installed."""
+        synced = False
+        slot_name = os.path.basename(target_path.rstrip("/"))
+        for mount in self._candidate_mounts():
+            neo_imgs = _find_case_insensitive_subdir(mount, "NeoBoot/ImageBoot")
+            if not neo_imgs:
+                continue
+            if image_id == "flash":
+                self._write_text(os.path.join(neo_imgs, ".neonextboot"), "Flash")
+                synced = True
+            else:
+                chosen = self._ensure_loader_slot_link(neo_imgs, slot_name, target_path, image_id)
+                if chosen:
+                    self._write_text(os.path.join(neo_imgs, ".neonextboot"), chosen)
+                    synced = True
+        return synced
 
     def _update_startup_file(self, target_path, image_id):
         startup_path = "/boot/STARTUP"
         if not os.path.isfile(startup_path):
-            return
+            return False
         backup = os.path.join(self.meta_dir, "STARTUP.flash.bak")
         if not os.path.isfile(backup):
             shutil.copy2(startup_path, backup)
         if image_id == "flash":
             shutil.copy2(backup, startup_path)
-            return
+            return True
         slot_startup = os.path.join(target_path, "boot", "STARTUP")
         if os.path.isfile(slot_startup):
             shutil.copy2(slot_startup, startup_path)
+            return True
+        slot_base = os.path.basename(target_path.rstrip("/")).lower()
+        for fname in sorted(os.listdir("/boot")) if os.path.isdir("/boot") else []:
+            if fname.startswith("STARTUP_") and slot_base in fname.lower():
+                shutil.copy2(os.path.join("/boot", fname), startup_path)
+                return True
+        return False
 
     def _prepare_kexec_config(self, target_path, image_id):
         cfg_path = os.path.join(self.meta_dir, "kexec.env")
@@ -1011,6 +1145,7 @@ class MizOSMultibootEngine(object):
         target = img["path"] if img else os.path.join(self.root_dir, image_id)
         if os.path.isdir(target):
             shutil.rmtree(target)
+        self._cleanup_handoff_links(image_id)
         registry = self.load_registry()
         if image_id in registry:
             del registry[image_id]

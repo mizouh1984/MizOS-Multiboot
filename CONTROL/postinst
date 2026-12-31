@@ -12,7 +12,7 @@ if command -v update-rc.d >/dev/null 2>&1; then
 fi
 echo ""
 echo "=============================================="
-echo " MizOS Multiboot v1.4.2 installed successfully!"
+echo " MizOS Multiboot v1.4.3 installed successfully!"
 echo " Restart Enigma2 GUI to load the plugin."
 echo "=============================================="
 exit 0

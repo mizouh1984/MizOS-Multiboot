@@ -192,6 +192,13 @@ class MizOSBootSelector(Screen):
         image_id = current[1]
         try:
             self.engine.set_next_boot(image_id)
+            handoffs = self.engine.get_last_boot_handoff() if hasattr(self.engine, "get_last_boot_handoff") else []
+            if image_id != "flash" and not handoffs:
+                try:
+                    self.session.open(MessageBox, _("boot_no_handoff"), MessageBox.TYPE_WARNING)
+                except Exception:
+                    pass
+                return
             try:
                 self.session.open(TryQuitMainloop, 2)
             except Exception:

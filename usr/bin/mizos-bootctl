@@ -1,5 +1,5 @@
 #!/bin/sh
-# mizos-bootctl — CLI helper for MizOS Multiboot v1.4.2
+# mizos-bootctl — CLI helper for MizOS Multiboot v1.4.3
 
 CMD="$1"
 shift

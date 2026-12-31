@@ -1,5 +1,5 @@
 PKG_NAME = enigma2-plugin-extensions-mizos-multiboot
-VERSION = 1.4.2
+VERSION = 1.4.3
 PLUGIN_DIR = usr/lib/enigma2/python/Plugins/Extensions/MizOSMultiboot
 
 .PHONY: all ipk check clean
