@@ -1,4 +1,42 @@
-- name: Build IPK and DEB packages
+name: Build and Release MizOs Multiboot
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'CONTROL/control'
+      - 'usr/**'
+      - 'etc/**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract version
+        id: vars
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/v}"
+          elif [ -f "CONTROL/control" ]; then
+            VERSION=$(grep -i '^Version:' CONTROL/control | awk '{print $2}' | tr -d '\r')
+          else
+            VERSION="1.0.0"
+          fi
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "tag=v$VERSION" >> $GITHUB_OUTPUT
+
+      - name: Build IPK and DEB packages
         run: |
           VERSION="${{ steps.vars.outputs.version }}"
           PKG_NAME="enigma2-plugin-extensions-mizos-multiboot"
@@ -47,3 +85,42 @@
 
           # طباعة أحجام الحزم للتحقق في سجل Actions
           ls -lh dist/
+
+      - name: Generate version.json
+        run: |
+          VERSION="${{ steps.vars.outputs.version }}"
+          REPO="${{ github.repository }}"
+          cat <<EOF > version.json
+          {
+            "version": "${VERSION}",
+            "name": "MizOs Multiboot",
+            "ipk_url": "https://github.com/${REPO}/releases/download/v${VERSION}/enigma2-plugin-extensions-mizos-multiboot_${VERSION}_all.ipk",
+            "deb_url": "https://github.com/${REPO}/releases/download/v${VERSION}/enigma2-plugin-extensions-mizos-multiboot_${VERSION}_all.deb",
+            "updated_at": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          }
+          EOF
+
+      - name: Commit updated version.json
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add version.json
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update version.json to ${{ steps.vars.outputs.version }}" && git push origin HEAD:main)
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.vars.outputs.tag }}
+          name: "MizOs Multiboot v${{ steps.vars.outputs.version }}"
+          generate_release_notes: true
+          files: |
+            dist/*.ipk
+            dist/*.deb
+          body: |
+            ## 🚀 MizOs Multiboot v${{ steps.vars.outputs.version }}
+            
+            إصدار جديد من بلوجن إدارة وتعدد الصور (**Multiboot**) لأجهزة **Enigma2**.
+            
+            ### 📦 التحميل والتثبيت
+            - حزمة **IPK** (لمعظم أجهزة Enigma2 مثل Vu+، Octagon، Zgemma، وغيرها): مرفقة بالأسفل.
+            - حزمة **DEB** (لأجهزة DreamOS): مرفقة بالأسفل.
