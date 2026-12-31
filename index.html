@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MizOS Multiboot | مدير تعدد الصور لأجهزة Enigma2</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: rgba(15, 23, 42, 0.85);
+      --border: rgba(56, 189, 248, 0.25);
+      --accent: #38bdf8;
+      --accent-2: #6366f1;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --success: #22c55e;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      background:
+        radial-gradient(circle at 15% 20%, rgba(56, 189, 248, 0.14), transparent 40%),
+        radial-gradient(circle at 85% 80%, rgba(99, 102, 241, 0.16), transparent 40%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 40px 20px 60px;
+    }
+
+    header {
+      text-align: center;
+      padding: 36px 20px 28px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid var(--border);
+      color: var(--accent);
+      padding: 6px 16px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      margin-bottom: 18px;
+    }
+
+    .badge .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+
+    h1 {
+      font-size: clamp(2rem, 4.5vw, 3.1rem);
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      background: linear-gradient(90deg, #ffffff, #38bdf8, #a5b4fc);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 14px;
+    }
+
+    .subtitle {
+      max-width: 680px;
+      margin: 0 auto 28px;
+      color: var(--muted);
+      font-size: 1.08rem;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 30px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 13px 26px;
+      border-radius: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: transform 0.2s, box-shadow 0.2s, background 0.2s;
+      cursor: pointer;
+      border: none;
+      font-size: 0.98rem;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #0b1120;
+      box-shadow: 0 10px 25px rgba(56, 189, 248, 0.25);
+    }
+
+    .btn-secondary {
+      background: rgba(30, 41, 59, 0.9);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 28px rgba(56, 189, 248, 0.3);
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 16px;
+      margin-bottom: 34px;
+    }
+
+    .stat-card {
+      background: var(--card);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 16px;
+      padding: 18px;
+      text-align: center;
+      backdrop-filter: blur(10px);
+    }
+
+    .stat-value {
+      font-size: 1.6rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .stat-label {
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin-top: 4px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 18px;
+      padding: 26px;
+      margin-bottom: 24px;
+      backdrop-filter: blur(10px);
+    }
+
+    .card h2 {
+      font-size: 1.35rem;
+      margin-bottom: 14px;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .code-box {
+      position: relative;
+      background: #020617;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-radius: 12px;
+      padding: 16px 18px;
+      direction: ltr;
+      text-align: left;
+      overflow-x: auto;
+      font-family: Consolas, Monaco, monospace;
+      font-size: 0.9rem;
+      color: #7dd3fc;
+    }
+
+    .copy-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      border: 1px solid var(--border);
+      padding: 5px 12px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover { background: rgba(56, 189, 248, 0.3); }
+
+    .features {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+
+    .feature-item {
+      background: rgba(2, 6, 23, 0.55);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 14px;
+      padding: 18px;
+    }
+
+    .feature-item h3 {
+      color: var(--accent);
+      font-size: 1.05rem;
+      margin-bottom: 6px;
+    }
+
+    .feature-item p {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-top: 32px;
+      padding-top: 20px;
+      border-top: 1px solid rgba(148, 163, 184, 0.14);
+    }
+
+    footer a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="badge">
+        <span class="dot"></span>
+        <span id="version-badge">جاري جلب آخر إصدار...</span>
+      </div>
+      <h1>MizOS Multiboot</h1>
+      <p class="subtitle">
+        بلوجن احترافي لإدارة وتشغيل عدة صور (Images) على أجهزة استقبال <strong>Enigma2</strong> بسهولة وأمان تام عبر الذاكرة الخارجية (USB / HDD).
+      </p>
+
+      <div class="actions">
+        <a id="download-ipk" href="https://github.com/mizouh1984/MizOS-Multiboot/releases/latest" class="btn btn-primary">
+          ⬇️ تحميل حزمة IPK
+        </a>
+        <a id="download-deb" href="https://github.com/mizouh1984/MizOS-Multiboot/releases/latest" class="btn btn-secondary">
+          📦 تحميل حزمة DEB
+        </a>
+        <a href="https://github.com/mizouh1984/MizOS-Multiboot" target="_blank" class="btn btn-secondary">
+          🔗 المستودع على GitHub
+        </a>
+      </div>
+    </header>
+
+    <section class="stats">
+      <div class="stat-card">
+        <div class="stat-value" id="stat-version">--</div>
+        <div class="stat-label">آخر إصدار</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="stat-downloads">--</div>
+        <div class="stat-label">إجمالي التحميلات</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="stat-stars">--</div>
+        <div class="stat-label">النجوم (Stars)</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="stat-updated">--</div>
+        <div class="stat-label">تاريخ آخر إصدار</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>💻 التثبيت المباشر عبر SSH / Telnet</h2>
+      <p style="color: var(--muted); margin-bottom: 12px;">
+        انسخ الأمر التالي والصقه في الطرفية (Terminal) لتثبيت أو تحديث البلوجن مباشرة:
+      </p>
+      <div class="code-box">
+        <button class="copy-btn" onclick="copyCmd(this)">نسخ</button>
+        <code id="install-cmd">wget -q --no-check-certificate https://github.com/mizouh1984/MizOS-Multiboot/releases/latest/download/enigma2-plugin-extensions-mizos-multiboot_1.0.0_all.ipk -O /tmp/mizos.ipk && opkg install --force-overwrite /tmp/mizos.ipk && rm -f /tmp/mizos.ipk</code>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>✨ أبرز المميزات</h2>
+      <div class="features">
+        <div class="feature-item">
+          <h3>🚀 إدارة متعددة الصور</h3>
+          <p>تثبيت والتبديل بين عدة صور Enigma2 على الذاكرة الخارجية (USB / HDD) بكل سهولة.</p>
+        </div>
+        <div class="feature-item">
+          <h3>🎨 واجهة Full HD</h3>
+          <p>تصميم عصري وواضح متوافق مع الشاشات عالية الدقة وسهل الاستخدام عبر الريموت.</p>
+        </div>
+        <div class="feature-item">
+          <h3>🐍 توافق Python 2 &amp; 3</h3>
+          <p>يعمل بسلاسة مع مختلف صور Enigma2 الحديثة والقديمة (OpenATV، OpenPLI، OpenBH، وغيرها).</p>
+        </div>
+        <div class="feature-item">
+          <h3>📦 حزم IPK &amp; DEB</h3>
+          <p>توفير رسمي لحزم IPK القياسية وحزم DEB لأجهزة DreamOS مع تحديثات تلقائية عبر GitHub Actions.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      تطوير: <a href="https://github.com/mizouh1984" target="_blank">mizouh1984</a> &bull;
+      مشروع مفتوح المصدر مستضاف على <a href="https://github.com/mizouh1984/MizOS-Multiboot" target="_blank">GitHub</a>
+    </footer>
+  </div>
+
+  <script>
+    const REPO = "mizouh1984/MizOS-Multiboot";
+
+    async function loadRepoData() {
+      try {
+        const [repoRes, relRes] = await Promise.all([
+          fetch(`https://api.github.com/repos/${REPO}`),
+          fetch(`https://api.github.com/repos/${REPO}/releases`)
+        ]);
+
+        if (repoRes.ok) {
+          const repo = await repoRes.json();
+          document.getElementById("stat-stars").textContent = repo.stargazers_count ?? 0;
+        }
+
+        if (relRes.ok) {
+          const releases = await relRes.json();
+          if (releases.length > 0) {
+            const latest = releases[0];
+            document.getElementById("version-badge").textContent = `أحدث إصدار متاح: ${latest.tag_name}`;
+            document.getElementById("stat-version").textContent = latest.tag_name;
+            document.getElementById("stat-updated").textContent = new Date(latest.published_at).toLocaleDateString("ar-DZ");
+
+            let totalDownloads = 0;
+            releases.forEach(r => {
+              (r.assets || []).forEach(a => totalDownloads += a.download_count || 0);
+            });
+            document.getElementById("stat-downloads").textContent = totalDownloads;
+
+            const ipk = (latest.assets || []).find(a => a.name.endsWith(".ipk"));
+            const deb = (latest.assets || []).find(a => a.name.endsWith(".deb"));
+
+            if (ipk) {
+              document.getElementById("download-ipk").href = ipk.browser_download_url;
+              document.getElementById("install-cmd").textContent =
+                `wget -q --no-check-certificate ${ipk.browser_download_url} -O /tmp/mizos.ipk && opkg install --force-overwrite /tmp/mizos.ipk && rm -f /tmp/mizos.ipk`;
+            }
+            if (deb) {
+              document.getElementById("download-deb").href = deb.browser_download_url;
+            }
+          } else {
+            document.getElementById("version-badge").textContent = "لا توجد إصدارات منشورة بعد";
+          }
+        }
+      } catch (e) {
+        document.getElementById("version-badge").textContent = "MizOS Multiboot";
+      }
+    }
+
+    function copyCmd(btn) {
+      const text = document.getElementById("install-cmd").textContent;
+      navigator.clipboard.writeText(text).then(() => {
+        btn.textContent = "تم النسخ ✓";
+        setTimeout(() => (btn.textContent = "نسخ"), 1800);
+      });
+    }
+
+    loadRepoData();
+  </script>
+</body>
+</html>
