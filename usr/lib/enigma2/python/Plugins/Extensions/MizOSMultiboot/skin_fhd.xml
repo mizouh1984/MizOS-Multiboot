@@ -1,0 +1,38 @@
+<screen name="MizOSMultibootScreen" position="center,center" size="1520,860" title="MizOS Multiboot" backgroundColor="#09121e">
+  <!-- Header -->
+  <eLabel position="0,0" size="1520,114" backgroundColor="#102033" zPosition="0" />
+  <widget name="icon" position="44,23" size="68,68" alphatest="blend" zPosition="2" />
+  <widget name="title" position="128,18" size="700,44" font="Regular;34" halign="left" foregroundColor="#f1f5f9" transparent="1" zPosition="2" />
+  <widget name="subtitle" position="128,64" size="700,30" font="Regular;20" halign="left" foregroundColor="#94a3b8" transparent="1" zPosition="2" />
+  <widget name="deviceInfo" position="840,26" size="632,32" font="Regular;20" halign="right" foregroundColor="#38bdf8" transparent="1" zPosition="2" />
+  <widget name="updateHint" position="840,62" size="632,28" font="Regular;18" halign="right" foregroundColor="#94a3b8" transparent="1" zPosition="2" />
+
+  <!-- Divider -->
+  <eLabel position="0,114" size="1520,2" backgroundColor="#24476b" zPosition="1" />
+
+  <!-- Image list -->
+  <widget name="list" position="48,142" size="1424,514" itemHeight="64" font="Regular;25"
+          backgroundColor="#09121e" foregroundColor="#f1f5f9"
+          backgroundColorSelected="#163a5f" foregroundColorSelected="#f1f5f9"
+          scrollbarMode="showOnDemand" enableWrapAround="1" zPosition="2" />
+
+  <!-- Details strip -->
+  <eLabel position="48,680" size="1424,64" backgroundColor="#102033" zPosition="1" />
+  <widget name="imageDetails" position="72,695" size="1376,34" font="Regular;20" halign="left" foregroundColor="#94a3b8" transparent="1" zPosition="2" />
+
+  <!-- Footer color key bar (Centered text directly above full-width matching color bars — immune to RTL drift) -->
+  <eLabel position="0,768" size="1520,92" backgroundColor="#102033" zPosition="0" />
+  <eLabel position="0,768" size="1520,2" backgroundColor="#24476b" zPosition="1" />
+
+  <widget name="key_red" position="48,786" size="332,38" font="Regular;25" halign="center" valign="center" foregroundColor="#f1f5f9" transparent="1" zPosition="2" />
+  <eLabel position="48,832" size="332,8" backgroundColor="#dc2626" zPosition="2" />
+
+  <widget name="key_green" position="412,786" size="332,38" font="Regular;25" halign="center" valign="center" foregroundColor="#f1f5f9" transparent="1" zPosition="2" />
+  <eLabel position="412,832" size="332,8" backgroundColor="#16a34a" zPosition="2" />
+
+  <widget name="key_yellow" position="776,786" size="332,38" font="Regular;25" halign="center" valign="center" foregroundColor="#f1f5f9" transparent="1" zPosition="2" />
+  <eLabel position="776,832" size="332,8" backgroundColor="#d97706" zPosition="2" />
+
+  <widget name="key_blue" position="1140,786" size="332,38" font="Regular;25" halign="center" valign="center" foregroundColor="#f1f5f9" transparent="1" zPosition="2" />
+  <eLabel position="1140,832" size="332,8" backgroundColor="#2563eb" zPosition="2" />
+</screen>

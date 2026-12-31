@@ -1,0 +1,134 @@
+#!/bin/sh
+# mizos-bootctl — CLI helper for MizOS Multiboot v1.4.2
+
+CMD="$1"
+shift
+
+copy_assets() {
+  TARGET="$1"
+  SHIFT_ARGS="$2"
+  if echo "$SHIFT_ARGS" | grep -q -- "--copy-settings"; then
+    echo "[MizOS] Copying channel lists and bouquets..."
+    mkdir -p "$TARGET/etc/enigma2" "$TARGET/etc/tuxbox"
+    cp -f /etc/enigma2/lamedb* "$TARGET/etc/enigma2/" 2>/dev/null
+    cp -f /etc/enigma2/bouquets.* "$TARGET/etc/enigma2/" 2>/dev/null
+    cp -f /etc/enigma2/userbouquet.* "$TARGET/etc/enigma2/" 2>/dev/null
+    cp -f /etc/tuxbox/satellites.xml "$TARGET/etc/tuxbox/" 2>/dev/null
+  fi
+  if echo "$SHIFT_ARGS" | grep -q -- "--copy-softcam"; then
+    echo "[MizOS] Copying softcam configs and keys..."
+    mkdir -p "$TARGET/usr/keys" "$TARGET/etc/tuxbox/config"
+    cp -af /usr/keys/. "$TARGET/usr/keys/" 2>/dev/null
+    cp -af /etc/tuxbox/config/. "$TARGET/etc/tuxbox/config/" 2>/dev/null
+  fi
+  if echo "$SHIFT_ARGS" | grep -q -- "--copy-picons"; then
+    echo "[MizOS] Linking shared picons..."
+    if [ -d "/media/hdd/picon" ]; then
+      ln -sfn "/media/hdd/picon" "$TARGET/usr/share/enigma2/picon"
+    fi
+  fi
+}
+
+case "$CMD" in
+  install)
+    ARCHIVE="$1"
+    TARGET="$2"
+    SLOT_ID="$3"
+    shift 3
+    FLAGS="$*"
+    if [ ! -f "$ARCHIVE" ]; then
+      echo "[MizOS] ERROR: Archive not found: $ARCHIVE"
+      exit 1
+    fi
+    echo "[MizOS] Preparing target directory: $TARGET"
+    rm -rf "$TARGET"
+    mkdir -p "$TARGET"
+    TMP_EXTRACT="${TARGET}._tmp"
+    rm -rf "$TMP_EXTRACT"
+    mkdir -p "$TMP_EXTRACT"
+    echo "[MizOS] Extracting $ARCHIVE ..."
+    case "$ARCHIVE" in
+      *.zip) unzip -o "$ARCHIVE" -d "$TMP_EXTRACT" || exit 1 ;;
+      *.tar.gz|*.tgz) tar -xzf "$ARCHIVE" -C "$TMP_EXTRACT" || exit 1 ;;
+      *.tar.bz2|*.tbz2) tar -xjf "$ARCHIVE" -C "$TMP_EXTRACT" || exit 1 ;;
+      *.tar) tar -xf "$ARCHIVE" -C "$TMP_EXTRACT" || exit 1 ;;
+      *) echo "[MizOS] Unsupported archive format"; exit 1 ;;
+    esac
+    ROOTFS=$(find "$TMP_EXTRACT" -type f \( -name "rootfs.tar.bz2" -o -name "rootfs.tar.gz" -o -name "rootfs.tar" \) | head -n 1)
+    if [ -n "$ROOTFS" ]; then
+      echo "[MizOS] Unpacking inner rootfs: $ROOTFS"
+      tar -xf "$ROOTFS" -C "$TARGET" || exit 1
+    else
+      cp -af "$TMP_EXTRACT"/. "$TARGET/"
+    fi
+    rm -rf "$TMP_EXTRACT"
+    mkdir -p "$TARGET/proc" "$TARGET/sys" "$TARGET/dev" "$TARGET/tmp" "$TARGET/media/flash"
+    copy_assets "$TARGET" "$FLAGS"
+    sync
+    echo "[MizOS] Done installing $SLOT_ID."
+    ;;
+  clone)
+    TARGET="$1"
+    SLOT_ID="$2"
+    echo "[MizOS] Cloning Flash rootfs into $TARGET ..."
+    rm -rf "$TARGET"
+    mkdir -p "$TARGET"
+    for d in bin boot etc home lib lib64 sbin usr var www; do
+      [ -d "/$d" ] && cp -af "/$d" "$TARGET/"
+    done
+    mkdir -p "$TARGET/proc" "$TARGET/sys" "$TARGET/dev" "$TARGET/tmp" "$TARGET/media/flash"
+    sync
+    echo "[MizOS] Flash clone complete: $SLOT_ID"
+    ;;
+  force-flash)
+    touch "/media/hdd/mizos-multiboot/force_flash"
+    echo "[MizOS] Emergency Flash boot scheduled. Run reboot to recover."
+    ;;
+  egami-status)
+    echo "=== /sbin/init ==="
+    ls -la /sbin/init 2>/dev/null || echo "missing"
+    echo "=== EGAMI Boot dirs ==="
+    ls -d /usr/lib/enigma2/python/Plugins/Extensions/*[Ee][Gg][Aa][Mm][Ii]* /media/*/EgamiBoot /media/*/egamiboot 2>/dev/null || echo "none found"
+    echo "=== MizOS egami_menu_hidden flag ==="
+    ls -la "/media/hdd/mizos-multiboot/.mizos/egami_menu_hidden" 2>/dev/null || echo "not set"
+    ;;
+  egami-menu)
+    SUB="${2:-status}"
+    META="/media/hdd/mizos-multiboot/.mizos"
+    BAK="$META/egami_backup"
+    mkdir -p "$BAK"
+    case "$SUB" in
+      off)
+        VAL=0
+        echo "1" > "$META/egami_menu_hidden"
+        ;;
+      on)
+        VAL=1
+        rm -f "$META/egami_menu_hidden"
+        ;;
+      *)
+        echo "Usage: mizos-bootctl egami-menu {off|on}"
+        exit 1
+        ;;
+    esac
+    for mf in /media/*/EgamiBoot/.egamiboot/bootmenu /media/*/egamiboot/.egamiboot/bootmenu /media/*/EgamiBoot/EgamiBootI/.egamiboot_bootmenu /media/*/egamiboot/EgamiBootI/.egamiboot_bootmenu; do
+      if [ -f "$mf" ]; then
+        bname=$(echo "$mf" | tr '/' '_')
+        [ -f "$BAK/$bname.bak" ] || cp -a "$mf" "$BAK/$bname.bak"
+        echo "$VAL" > "$mf"
+        echo "[MizOS] Set $mf = $VAL"
+      fi
+    done
+    echo "[MizOS] EGAMI Boot popup set to $SUB (/sbin/init untouched)."
+    ;;
+  egami-restore)
+    BAK="/media/hdd/mizos-multiboot/.mizos/egami_backup"
+    rm -f "/media/hdd/mizos-multiboot/.mizos/egami_menu_hidden"
+    echo "[MizOS] Restoring EGAMI backups from $BAK ..."
+    ls -la "$BAK" 2>/dev/null || echo "No backups found."
+    ;;
+  *)
+    echo "Usage: mizos-bootctl {install|clone|force-flash|egami-status|egami-menu off|on|egami-restore}"
+    exit 1
+    ;;
+esac

@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "Installing MizOS Multiboot v1.4.2..."
+exit 0

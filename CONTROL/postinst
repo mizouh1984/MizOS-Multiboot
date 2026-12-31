@@ -1,0 +1,18 @@
+#!/bin/sh
+chmod +x /usr/bin/mizos-bootctl 2>/dev/null
+chmod +x /etc/init.d/mizos_boot.sh 2>/dev/null
+PLUGIN_DIR="/usr/lib/enigma2/python/Plugins/Extensions/MizOSMultiboot"
+chmod 644 "$PLUGIN_DIR"/*.png 2>/dev/null
+rm -rf "$PLUGIN_DIR/__pycache__" "$PLUGIN_DIR"/*.pyc "$PLUGIN_DIR"/*.pyo 2>/dev/null
+mkdir -p "/media/hdd/mizos-multiboot/.mizos" 2>/dev/null
+mkdir -p "/media/hdd/mizos-multiboot/uploads" 2>/dev/null
+mkdir -p "/media/hdd/mizos-multiboot/backups" 2>/dev/null
+if command -v update-rc.d >/dev/null 2>&1; then
+  update-rc.d mizos_boot.sh defaults 05 2>/dev/null
+fi
+echo ""
+echo "=============================================="
+echo " MizOS Multiboot v1.4.2 installed successfully!"
+echo " Restart Enigma2 GUI to load the plugin."
+echo "=============================================="
+exit 0

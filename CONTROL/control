@@ -1,0 +1,9 @@
+Package: enigma2-plugin-extensions-mizos-multiboot
+Version: 1.4.2
+Description: MizOS Multiboot — Enigma2 Multiboot manager (hybrid)
+Section: extra
+Priority: optional
+Maintainer: mizou1984 <dev@mizos-multiboot.local>
+License: GPL-3.0
+Architecture: all
+Depends: python, tar, unzip
