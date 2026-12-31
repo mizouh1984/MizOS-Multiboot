@@ -26,9 +26,10 @@ from .multiboot_engine import MizOSMultibootEngine, discover_storage_devices
 from .install_image import MizOSInstallScreen
 from .boot_selector import MizOSBootSelector
 from .settings_screen import MizOSSettingsScreen, init_mizos_config
-from .updater import MizOSUpdaterScreen
+from .updater import MizOSUpdaterScreen, check_update_in_background
 
 init_mizos_config()
+_AUTO_UPDATE_CHECKED = False
 
 
 def _log_crash(tag):
@@ -212,16 +213,59 @@ class MizOSMultibootScreen(Screen):
                 "displayHelp": self.open_scan_report,
                 "up": self.move_up,
                 "down": self.move_down,
-                "cancel": self.close,
+                "cancel": self._on_cancel,
             },
             -1,
         )
+        self._closed = False
+        self.onClose.append(self._mark_closed)
         self.onLayoutFinish.append(self._on_layout_ready)
+
+    def _mark_closed(self):
+        self._closed = True
+
+    def _on_cancel(self):
+        self._closed = True
+        self.close()
 
     def _on_layout_ready(self):
         icon_path = get_header_icon_path()
         _apply_icon_widget(self["icon"], icon_path)
         self.refresh_list()
+        self._maybe_check_updates()
+
+    def _maybe_check_updates(self):
+        global _AUTO_UPDATE_CHECKED
+        if _AUTO_UPDATE_CHECKED:
+            return
+        _AUTO_UPDATE_CHECKED = True
+        try:
+            check_update_in_background(self.session, self._on_update_found)
+        except Exception:
+            pass
+
+    def _on_update_found(self, info):
+        if self._closed or not info:
+            return
+        tag, _body, _ipk_url, _ipk_name = info
+        try:
+            self.session.openWithCallback(
+                lambda accepted: self._open_accepted_update(accepted, info),
+                MessageBox,
+                _("updater_ask_install") % (tag, PLUGIN_VERSION),
+                MessageBox.TYPE_YESNO,
+                default=True,
+            )
+        except Exception:
+            _log_crash("auto_update_prompt")
+
+    def _open_accepted_update(self, accepted, info):
+        if not accepted or self._closed:
+            return
+        try:
+            self.session.open(MizOSUpdaterScreen, auto_update_info=info)
+        except Exception:
+            _log_crash("open_accepted_update")
 
     def refresh_list(self):
         devices = discover_storage_devices()

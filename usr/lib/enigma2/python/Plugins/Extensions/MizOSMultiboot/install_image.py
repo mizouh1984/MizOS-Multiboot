@@ -145,12 +145,22 @@ class MizOSInstallScreen(Screen):
             copy_picons=config.plugins.mizos.copy_picons.value,
         )
         self.installing = True
+        self._log_text = "$ %s\n" % cmd
         self["status"].setText(_("install_started"))
-        self["log"].setText("$ %s\n" % cmd)
+        self["log"].setText(self._log_text)
         self.container.execute(cmd)
 
     def on_data(self, data):
-        self["log"].appendText(_safe_str(data))
+        chunk = _safe_str(data)
+        if not chunk:
+            return
+        self._log_text = (getattr(self, "_log_text", "") + chunk)[-14000:]
+        try:
+            self["log"].setText(self._log_text)
+            if hasattr(self["log"], "lastPage"):
+                self["log"].lastPage()
+        except Exception:
+            pass
 
     def on_finished(self, retval):
         self.installing = False
