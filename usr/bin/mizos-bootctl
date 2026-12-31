@@ -1,5 +1,5 @@
 #!/bin/sh
-# mizos-bootctl — CLI helper for MizOS Multiboot v1.4.3
+# mizos-bootctl — CLI helper for MizOS Multiboot v1.4.4
 
 CMD="$1"
 shift
@@ -63,6 +63,7 @@ case "$CMD" in
     fi
     rm -rf "$TMP_EXTRACT"
     mkdir -p "$TARGET/proc" "$TARGET/sys" "$TARGET/dev" "$TARGET/tmp" "$TARGET/media/flash"
+    echo "$SLOT_ID" > "$TARGET/etc/.mizos_slot" 2>/dev/null
     copy_assets "$TARGET" "$FLAGS"
     sync
     echo "[MizOS] Done installing $SLOT_ID."
@@ -77,6 +78,7 @@ case "$CMD" in
       [ -d "/$d" ] && cp -af "/$d" "$TARGET/"
     done
     mkdir -p "$TARGET/proc" "$TARGET/sys" "$TARGET/dev" "$TARGET/tmp" "$TARGET/media/flash"
+    echo "$SLOT_ID" > "$TARGET/etc/.mizos_slot" 2>/dev/null
     sync
     echo "[MizOS] Flash clone complete: $SLOT_ID"
     ;;
@@ -127,8 +129,54 @@ case "$CMD" in
     echo "[MizOS] Restoring EGAMI backups from $BAK ..."
     ls -la "$BAK" 2>/dev/null || echo "No backups found."
     ;;
+  boot-debug)
+    echo "=== Box Model ==="
+    cat /proc/stb/info/boxtype /proc/stb/info/vumodel /proc/stb/info/model 2>/dev/null || echo "unknown"
+    echo "=== Active Root Distro ==="
+    cat /etc/image-version 2>/dev/null | head -n 6 || cat /etc/issue 2>/dev/null
+    echo "=== /proc/cmdline ==="
+    cat /proc/cmdline 2>/dev/null || echo "-"
+    echo "=== Root Mount ==="
+    grep ' / ' /proc/mounts 2>/dev/null || echo "-"
+    echo "=== /sbin/init ==="
+    ls -la /sbin/init 2>/dev/null || echo "missing"
+    echo "=== EGAMI BootI Entries ==="
+    ls -la /media/*/EgamiBoot/EgamiBootI /media/*/egamiboot/EgamiBootI 2>/dev/null || echo "none"
+    echo "=== MizOS Boot Log ==="
+    tail -n 20 /tmp/mizos_boot.log 2>/dev/null || echo "no boot log"
+    ;;
+  move-to-egami)
+    SLOT="$1"
+    if [ -z "$SLOT" ]; then
+      echo "Usage: mizos-bootctl move-to-egami <slot-folder-name>"
+      exit 1
+    fi
+    SRC="/media/hdd/mizos-multiboot/$SLOT"
+    if [ ! -d "$SRC" ]; then
+      echo "[MizOS] ERROR: Not found: $SRC"
+      exit 1
+    fi
+    EGI=""
+    for d in /media/*/EgamiBoot/EgamiBootI /media/*/egamiboot/EgamiBootI; do
+      if [ -d "$d" ]; then
+        EGI="$d"
+        break
+      fi
+    done
+    if [ -z "$EGI" ]; then
+      EGI="/media/hdd/EgamiBoot/EgamiBootI"
+      mkdir -p "$EGI"
+    fi
+    DST="$EGI/$SLOT"
+    [ -L "$DST" ] && rm -f "$DST"
+    mv "$SRC" "$DST" || exit 1
+    echo "$SLOT" > "$EGI/.selected"
+    echo "$SLOT" > "$EGI/nextboot"
+    sync
+    echo "[MizOS] Moved $SLOT -> $DST and scheduled next boot."
+    ;;
   *)
-    echo "Usage: mizos-bootctl {install|clone|force-flash|egami-status|egami-menu off|on|egami-restore}"
+    echo "Usage: mizos-bootctl {install|clone|force-flash|boot-debug|move-to-egami <slot>|egami-status|egami-menu off|on|egami-restore}"
     exit 1
     ;;
 esac

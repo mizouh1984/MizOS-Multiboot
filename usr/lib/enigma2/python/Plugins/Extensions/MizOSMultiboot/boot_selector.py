@@ -190,6 +190,23 @@ class MizOSBootSelector(Screen):
             self.close()
             return
         image_id = current[1]
+        img_name = _safe_str(current[0])
+        if image_id != "flash" and hasattr(self.engine, "check_box_model_mismatch"):
+            try:
+                mm = self.engine.check_box_model_mismatch(img_name)
+                if mm:
+                    self.session.openWithCallback(
+                        lambda ok: self._execute_boot(image_id) if ok else None,
+                        MessageBox,
+                        (_("box_mismatch_warn") % (mm[0], mm[1])) + "\n\n" + (_("confirm_boot") % img_name),
+                        MessageBox.TYPE_YESNO,
+                    )
+                    return
+            except Exception:
+                pass
+        self._execute_boot(image_id)
+
+    def _execute_boot(self, image_id):
         try:
             self.engine.set_next_boot(image_id)
             handoffs = self.engine.get_last_boot_handoff() if hasattr(self.engine, "get_last_boot_handoff") else []

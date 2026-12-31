@@ -19,6 +19,26 @@ log() {
   echo "[MizOS] $1"
 }
 
+detect_real_current() {
+  for marker in /etc/.mizos_slot /.egamiboot_image /etc/egamiboot_image /.omb_image; do
+    if [ -f "$marker" ]; then
+      VAL=$(cat "$marker" 2>/dev/null | tr -d '\r\n')
+      if [ -n "$VAL" ] && [ "$VAL" != "flash" ]; then
+        echo "$VAL"
+        return 0
+      fi
+    fi
+  done
+  if [ -f /proc/cmdline ]; then
+    SUB=$(sed -n 's/.*rootsubdir=\([^ ]*\).*/\1/p' /proc/cmdline | head -n 1)
+    if [ -n "$SUB" ] && [ "$SUB" != "/" ] && [ "$SUB" != "flash" ] && [ "$SUB" != "linuxrootfs0" ]; then
+      basename "$SUB"
+      return 0
+    fi
+  fi
+  echo "flash"
+}
+
 case "$1" in
   start)
     if [ ! -d "$META_DIR" ]; then
@@ -31,30 +51,29 @@ case "$1" in
       rm -f "$RECOVERY_FILE"
       exit 0
     fi
+    REAL_CURRENT=$(detect_real_current)
+    echo "$REAL_CURRENT" > "$CURRENT_FILE"
     TARGET=$(cat "$NEXTBOOT_FILE" 2>/dev/null)
-    if [ -z "$TARGET" ] || [ "$TARGET" = "flash" ]; then
-      echo "flash" > "$CURRENT_FILE"
-      exit 0
-    fi
-    NEXTBOOT_PATH_FILE="${META_DIR}/nextboot_path"
-    if [ -f "$NEXTBOOT_PATH_FILE" ]; then
-      ROOT_PATH=$(cat "$NEXTBOOT_PATH_FILE" 2>/dev/null)
-    else
-      ROOT_PATH="${DATA_DIR}/${TARGET}"
-    fi
-    if [ -d "${ROOT_PATH}/etc" ] && [ -d "${ROOT_PATH}/usr" ]; then
-      log "Boot target verified: ${TARGET} (${ROOT_PATH})"
-      echo "${TARGET}" > "$CURRENT_FILE"
-      mkdir -p "${ROOT_PATH}/media/flash"
-    else
-      log "Target ${TARGET} invalid — reverting to Flash."
-      echo "flash" > "$NEXTBOOT_FILE"
-      echo "flash" > "$CURRENT_FILE"
+    if [ -n "$TARGET" ] && [ "$TARGET" != "flash" ]; then
+      NEXTBOOT_PATH_FILE="${META_DIR}/nextboot_path"
+      if [ -f "$NEXTBOOT_PATH_FILE" ]; then
+        ROOT_PATH=$(cat "$NEXTBOOT_PATH_FILE" 2>/dev/null)
+      else
+        ROOT_PATH="${DATA_DIR}/${TARGET}"
+      fi
+      if [ "$REAL_CURRENT" = "flash" ]; then
+        log "WARNING: nextboot was '${TARGET}' (${ROOT_PATH}) but receiver actually booted '${REAL_CURRENT}'."
+        echo "$(date '+%Y-%m-%d %H:%M:%S') MISMATCH requested=${TARGET} actual=${REAL_CURRENT} path=${ROOT_PATH}" >> /tmp/mizos_boot.log 2>/dev/null
+      elif [ ! -d "${ROOT_PATH}/etc" ] || [ ! -d "${ROOT_PATH}/usr" ]; then
+        log "Target ${TARGET} invalid — reverting nextboot to Flash."
+        echo "flash" > "$NEXTBOOT_FILE"
+      fi
     fi
     ;;
   status)
-    echo "Current: $(cat "$CURRENT_FILE" 2>/dev/null || echo flash)"
-    echo "Next:    $(cat "$NEXTBOOT_FILE" 2>/dev/null || echo flash)"
+    echo "Current (real): $(detect_real_current)"
+    echo "Stored:         $(cat "$CURRENT_FILE" 2>/dev/null || echo flash)"
+    echo "Next:           $(cat "$NEXTBOOT_FILE" 2>/dev/null || echo flash)"
     ;;
   *)
     echo "Usage: $0 {start|status}"

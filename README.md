@@ -1,7 +1,7 @@
 # MizOS Multiboot
 
 ![Enigma2](https://img.shields.io/badge/Platform-Enigma2-0f172a)
-![Version](https://img.shields.io/badge/Version-1.4.3-2563eb)
+![Version](https://img.shields.io/badge/Version-1.4.4-2563eb)
 ![License](https://img.shields.io/badge/License-GPL--3.0-16a34a)
 
 مدير إقلاع متعدد (**Multiboot**) لأجهزة **Enigma2** (مثل OpenMultiboot وNeoBoot وEGAMI MultiBoot) لتثبيت عدة صور والتنقل بينها بسهولة مع دعم أوضاع `hybrid` و`pivot_root` و`kexec` و`STARTUP`.
@@ -13,10 +13,10 @@
 ## التثبيت المباشر على الرسيفر / Quick Install
 
 ### الطريقة 1: عبر ملف IPK (موصى به)
-ارفع ملف `enigma2-plugin-extensions-mizos-multiboot_1.4.3_all.ipk` من قسم **Releases** أو مجلد `releases/` إلى `/tmp` ثم نفّذ:
+ارفع ملف `enigma2-plugin-extensions-mizos-multiboot_1.4.4_all.ipk` من قسم **Releases** أو مجلد `releases/` إلى `/tmp` ثم نفّذ:
 
 ```sh
-opkg install --force-overwrite /tmp/enigma2-plugin-extensions-mizos-multiboot_1.4.3_all.ipk
+opkg install --force-overwrite /tmp/enigma2-plugin-extensions-mizos-multiboot_1.4.4_all.ipk
 init 4 && sleep 2 && init 3
 ```
 
@@ -46,7 +46,7 @@ wget -qO- https://raw.githubusercontent.com/mizouh1984/MizOS-Multiboot/main/inst
 ├── etc/init.d/mizos_boot.sh          # سكربت التحقق المبكر من الإقلاع والطوارئ
 ├── usr/bin/mizos-bootctl             # أداة سطر الأوامر للتثبيت والنسخ والطوارئ
 ├── usr/lib/enigma2/python/Plugins/Extensions/MizOSMultiboot/
-├── releases/                         # الحزمة المبنية enigma2-plugin-extensions-mizos-multiboot_1.4.3_all.ipk
+├── releases/                         # الحزمة المبنية enigma2-plugin-extensions-mizos-multiboot_1.4.4_all.ipk
 ├── build_ipk.sh                      # سكربت تجميع حزمة .ipk
 ├── install.sh                        # مثبّت Telnet/SSH ذاتي الاستخراج
 ├── Makefile
@@ -63,10 +63,10 @@ make ipk
 ```sh
 git init
 git add .
-git commit -m "Initial release MizOS Multiboot v1.4.3"
+git commit -m "Initial release MizOS Multiboot v1.4.4"
 git branch -M main
 git remote add origin https://github.com/mizouh1984/MizOS-Multiboot.git
 git push -u origin main
-git tag v1.4.3
-git push origin v1.4.3
+git tag v1.4.4
+git push origin v1.4.4
 ```

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from __future__ import print_function
 import os
+import re
 import json
 import shutil
 import platform
@@ -347,8 +348,79 @@ class MizOSMultibootEngine(object):
         except IOError:
             return default
 
+    def _resolve_slot_name_from_root(self, candidate):
+        cand = (candidate or "").strip().strip("/").split("/")[-1]
+        if not cand or cand.lower() in ("flash", "internal", "none"):
+            return "flash"
+        return cand
+
+    def detect_box_model(self):
+        for fp in ("/proc/stb/info/boxtype", "/proc/stb/info/vumodel", "/proc/stb/info/model"):
+            if os.path.isfile(fp):
+                val = self._read_text(fp, "").strip().lower()
+                if val:
+                    if fp.endswith("vumodel") and not val.startswith("vu"):
+                        val = "vu" + val
+                    return val
+        return ""
+
+    def check_box_model_mismatch(self, image_name):
+        box = self.detect_box_model()
+        if not box or not image_name:
+            return None
+        low = image_name.lower()
+        known_vu = (
+            "vuduo4kse", "vuduo4k", "vuuno4kse", "vuuno4k",
+            "vusolo4k", "vuultimo4k", "vuzero4k", "vusolo2", "vuduo2", "vuzero",
+        )
+        # Match longest tokens first with non-alphanumeric boundaries so vuduo4kse isn't confused with vuduo4k
+        matched = []
+        for token in known_vu:
+            if re.search(r"(?<![a-z0-9])" + re.escape(token) + r"(?![a-z0-9])", low):
+                matched.append(token)
+        if not matched:
+            return None
+        if box in matched:
+            return None
+        return (matched[0], box)
+
     def get_current_image(self):
-        return self._read_text(self.current_file, "flash")
+        # 1. Explicit runtime slot markers inside the currently running rootfs "/"
+        for marker in ("/etc/.mizos_slot", "/.egamiboot_image", "/etc/egamiboot_image", "/.omb_image"):
+            if os.path.isfile(marker):
+                val = self._read_text(marker, "").strip()
+                if val and val.lower() not in ("flash", "internal"):
+                    return val
+
+        # 2. Check /proc/cmdline for rootsubdir= pointing to a multiboot slot
+        if os.path.isfile("/proc/cmdline"):
+            cmdline = self._read_text("/proc/cmdline", "")
+            m = re.search(r"rootsubdir=([^\s]+)", cmdline)
+            if m:
+                sub = m.group(1).strip("/")
+                if sub and sub.lower() not in ("flash", "linuxrootfs0"):
+                    return self._resolve_slot_name_from_root(sub)
+
+        # 3. Check /proc/mounts for active "/" mounted from a multiboot directory
+        if os.path.isfile("/proc/mounts"):
+            try:
+                with open("/proc/mounts", "r") as handle:
+                    for line in handle:
+                        parts = line.split()
+                        if len(parts) >= 2 and parts[1] == "/":
+                            src = parts[0]
+                            for marker_dir in ("mizos-multiboot/", "EgamiBootI/", "egamibooti/", "open-multiboot/", "ImageBoot/"):
+                                idx = src.lower().find(marker_dir.lower())
+                                if idx >= 0:
+                                    tail = src[idx + len(marker_dir):].strip("/")
+                                    slot = tail.split("/")[0]
+                                    if slot and slot.lower() != "flash":
+                                        return slot
+            except IOError:
+                pass
+
+        # 4. Never blindly trust stale .mizos/current — default honestly to "flash"
+        return "flash"
 
     def get_next_boot(self):
         marker = os.path.join(self.root_dir, RECOVERY_MARKER)
@@ -443,6 +515,17 @@ class MizOSMultibootEngine(object):
                 meta["source"] = source_label
                 registry[slot_id] = meta
 
+        cur_low = (current or "").lower()
+        nxt_low = (nextboot or "").lower()
+        slot_low = slot_id.lower()
+        entry_low = entry.lower()
+        is_current = cur_low in (slot_low, entry_low)
+        if not is_current and cur_low not in ("", "flash"):
+            try:
+                if _dir_inode_key(full_path) == _dir_inode_key("/"):
+                    is_current = True
+            except Exception:
+                pass
         found.append({
             "id": slot_id,
             "name": meta.get("name", entry),
@@ -451,8 +534,8 @@ class MizOSMultibootEngine(object):
             "arch": meta.get("arch", detect_architecture()),
             "source": source_label,
             "is_flash": False,
-            "is_current": current in (slot_id, entry),
-            "is_next": nextboot in (slot_id, entry),
+            "is_current": is_current,
+            "is_next": nxt_low in (slot_low, entry_low),
             "size_mb": size_mb,
             "installed_at": meta.get("installed_at", source_label),
             "path": full_path,
@@ -636,10 +719,98 @@ class MizOSMultibootEngine(object):
         lines.append("Log file: %s" % SCAN_LOG_PATH)
         self._write_text(SCAN_LOG_PATH, "\n".join(lines))
 
+    def get_boot_diagnostics(self):
+        real_cur = self.get_current_image()
+        stored_cur = self._read_text(self.current_file, "flash")
+        nextboot = self.get_next_boot()
+        box = self.detect_box_model() or "unknown"
+        init_target = "-"
+        try:
+            if os.path.islink("/sbin/init"):
+                init_target = os.readlink("/sbin/init")
+            elif os.path.isfile("/sbin/init"):
+                init_target = "/sbin/init (file)"
+        except Exception:
+            pass
+        cmdline = self._read_text("/proc/cmdline", "-") if os.path.isfile("/proc/cmdline") else "-"
+        root_mount = "-"
+        if os.path.isfile("/proc/mounts"):
+            try:
+                with open("/proc/mounts", "r") as handle:
+                    for line in handle:
+                        parts = line.split()
+                        if len(parts) >= 2 and parts[1] == "/":
+                            root_mount = line.strip()
+                            break
+            except IOError:
+                pass
+        lines = [
+            "=== MizOS Boot Diagnostics ===",
+            "Box Model: %s | Arch: %s | Kernel: %s" % (box, detect_architecture(), platform.release()),
+            "Active Root Distro (/): %s" % self.detect_distro("/"),
+            "Real Active Slot: %s (stored .mizos/current: %s)" % (real_cur, stored_cur),
+            "Next Boot Marker: %s" % nextboot,
+            "Next Boot Path: %s" % self._read_text(self.nextboot_path_file, "-"),
+            "/sbin/init: %s" % init_target,
+            "/ mount: %s" % root_mount,
+            "/proc/cmdline: %s" % cmdline[:220],
+        ]
+        if stored_cur != real_cur:
+            lines.append("!! MISMATCH: .mizos/current said '%s', but real running root is '%s'!" % (stored_cur, real_cur))
+        # Inspect EGAMI BootI entries (flag symlinks vs native dirs)
+        egami_info = self.detect_egami_boot()
+        lines.append("")
+        lines.append("[EGAMI Boot]")
+        lines.append("  Installed: %s | Owns /sbin/init: %s | Data: %s" % (
+            "YES" if egami_info["installed"] else "NO",
+            "YES" if egami_info["owns_init"] else "NO",
+            egami_info["data_dir"] or "-",
+        ))
+        if egami_info["data_dir"]:
+            egi = _find_case_insensitive_subdir(egami_info["data_dir"], "EgamiBootI")
+            if egi:
+                for marker_name in (".selected", "nextboot", ".nextboot"):
+                    mp = os.path.join(egi, marker_name)
+                    if os.path.isfile(mp):
+                        lines.append("  %s = %s" % (marker_name, self._read_text(mp, "")))
+                try:
+                    for item in sorted(os.listdir(egi)):
+                        if item.startswith("."):
+                            continue
+                        fp = os.path.join(egi, item)
+                        kind = "symlink -> " + os.readlink(fp) if os.path.islink(fp) else ("dir" if os.path.isdir(fp) else "file")
+                        lines.append("  EgamiBootI/%s [%s]" % (item, kind))
+                except OSError:
+                    pass
+        # Check model mismatches on installed images
+        lines.append("")
+        lines.append("[Box Model Check]")
+        for img in self.list_images():
+            if img.get("is_flash"):
+                continue
+            mm = self.check_box_model_mismatch(img.get("name", ""))
+            if mm:
+                lines.append("  !! %s -> image=%s vs receiver=%s" % (img["name"], mm[0], mm[1]))
+            else:
+                lines.append("  OK %s" % img["name"])
+        # Tail /tmp/mizos_boot.log
+        if os.path.isfile("/tmp/mizos_boot.log"):
+            try:
+                with open("/tmp/mizos_boot.log", "r") as handle:
+                    tail = handle.read().strip().splitlines()[-10:]
+                if tail:
+                    lines.append("")
+                    lines.append("[/tmp/mizos_boot.log (last 10)]")
+                    for tline in tail:
+                        lines.append("  " + tline)
+            except IOError:
+                pass
+        return "\n".join(lines)
+
     def get_scan_report(self):
         if not os.path.isfile(SCAN_LOG_PATH):
             self.list_images()
-        return self._read_text(SCAN_LOG_PATH, "No scan report available yet. Press Rescan.")
+        return self._read_text(SCAN_LOG_PATH, "No scan report available yet. Press Rescan.") + "\n\n" + self.get_boot_diagnostics()
 
     def list_images(self):
         current = self.get_current_image()
@@ -1002,6 +1173,51 @@ class MizOSMultibootEngine(object):
         ]
         return "\n".join(lines)
 
+    def move_image_to_egami(self, image_id):
+        """Move a MizOS image folder into EgamiBootI via same-filesystem rename for native EGAMI Boot support."""
+        if not image_id or image_id == "flash":
+            raise RuntimeError("Cannot move internal Flash image.")
+        img = self.find_image_by_id(image_id)
+        if not img:
+            raise RuntimeError("Image not found: %s" % image_id)
+        src_path = img["path"]
+        slot_name = os.path.basename(src_path.rstrip("/"))
+        egami_info = self.detect_egami_boot()
+        if not egami_info.get("data_dir"):
+            raise RuntimeError("EgamiBoot data directory not found on mounted disks.")
+        egi = _find_case_insensitive_subdir(egami_info["data_dir"], "EgamiBootI")
+        if not egi:
+            egi = os.path.join(egami_info["data_dir"], "EgamiBootI")
+            os.makedirs(egi, exist_ok=True)
+        dst_path = os.path.join(egi, slot_name)
+        if os.path.islink(dst_path):
+            os.unlink(dst_path)
+        if os.path.exists(dst_path):
+            if os.path.realpath(dst_path) == os.path.realpath(src_path):
+                self._sync_egami_nextboot(dst_path, slot_name)
+                return dst_path
+            raise RuntimeError("Target already exists in EgamiBootI: %s" % dst_path)
+        # Try zero-copy atomic rename (same filesystem)
+        try:
+            os.rename(src_path, dst_path)
+        except OSError:
+            shutil.move(src_path, dst_path)
+        self._cleanup_handoff_links(image_id)
+        registry = self.load_registry()
+        meta = registry.pop(image_id, {})
+        meta["path"] = dst_path
+        meta["source"] = "EGAMI"
+        registry["egami:%s" % slot_name] = meta
+        self.save_registry(registry)
+        self._write_text(self.nextboot_file, "egami:%s" % slot_name)
+        self._write_text(self.nextboot_path_file, dst_path)
+        self._sync_egami_nextboot(dst_path, "egami:%s" % slot_name)
+        try:
+            os.system("sync")
+        except Exception:
+            pass
+        return dst_path
+
     def _sync_egami_nextboot(self, target_path, image_id):
         """Hand off next boot to EGAMI Boot — symlinks cross-folder MizOS images into EgamiBootI cleanly."""
         synced = False
@@ -1017,9 +1233,9 @@ class MizOSMultibootEngine(object):
                     chosen = self._ensure_loader_slot_link(egi, slot_name, target_path, image_id)
                     if not chosen:
                         continue
-                for marker_name in (".selected", "nextboot"):
+                for marker_name in (".selected", "nextboot", ".nextboot"):
                     marker_path = os.path.join(egi, marker_name)
-                    if os.path.isfile(marker_path) or marker_name == ".selected":
+                    if os.path.isfile(marker_path) or marker_name in (".selected", "nextboot"):
                         self._write_text(marker_path, chosen)
                         synced = True
             for rel in ("EgamiBoot/.egamiboot", "egamiboot/.egamiboot"):

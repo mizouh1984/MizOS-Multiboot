@@ -134,6 +134,49 @@ class MizOSScanReportScreen(Screen):
         self.load_report()
 
 
+class MizOSBootDiagScreen(Screen):
+    skin = """
+    <screen name="MizOSBootDiagScreen" position="center,center" size="1360,760" title="MizOS Boot Diagnostics" backgroundColor="#09121e">
+      <eLabel position="0,0" size="1360,84" backgroundColor="#102033" zPosition="0" />
+      <widget name="title" position="36,22" size="1288,42" font="Regular;28" halign="left" foregroundColor="#f1f5f9" transparent="1" zPosition="2" />
+      <eLabel position="0,84" size="1360,2" backgroundColor="#24476b" zPosition="1" />
+      <widget name="report" position="36,104" size="1288,566" font="Regular;20" foregroundColor="#f1f5f9" backgroundColor="#09121e" transparent="1" zPosition="2" />
+      <eLabel position="0,686" size="1360,74" backgroundColor="#102033" zPosition="0" />
+      <eLabel position="0,686" size="1360,2" backgroundColor="#24476b" zPosition="1" />
+      <widget name="key_yellow" position="36,700" size="620,32" font="Regular;22" halign="center" valign="center" foregroundColor="#f1f5f9" transparent="1" zPosition="2" />
+      <eLabel position="36,738" size="620,6" backgroundColor="#d97706" zPosition="2" />
+      <widget name="key_red" position="704,700" size="620,32" font="Regular;22" halign="center" valign="center" foregroundColor="#f1f5f9" transparent="1" zPosition="2" />
+      <eLabel position="704,738" size="620,6" backgroundColor="#dc2626" zPosition="2" />
+    </screen>
+    """
+
+    def __init__(self, session, engine):
+        Screen.__init__(self, session)
+        self.engine = engine
+        self["title"] = Label("%s  —  v%s" % (_("boot_diag"), PLUGIN_VERSION))
+        self["report"] = ScrollLabel("")
+        self["key_yellow"] = Label(_("rescan_images"))
+        self["key_red"] = Label("OK / Exit")
+        self["actions"] = ActionMap(
+            ["OkCancelActions", "ColorActions", "DirectionActions"],
+            {
+                "ok": self.close,
+                "cancel": self.close,
+                "red": self.close,
+                "yellow": self.refresh,
+                "up": self["report"].pageUp,
+                "down": self["report"].pageDown,
+                "left": self["report"].pageUp,
+                "right": self["report"].pageDown,
+            },
+            -1,
+        )
+        self.onLayoutFinish.append(self.refresh)
+
+    def refresh(self):
+        self["report"].setText(self.engine.get_boot_diagnostics())
+
+
 class MizOSMultibootScreen(Screen):
     def __init__(self, session):
         self.skin = load_skin_xml()
@@ -233,10 +276,16 @@ class MizOSMultibootScreen(Screen):
         if not sel:
             return
         image_id = sel[1]
+        img = next((x for x in self.images if x["id"] == image_id), None)
+        prompt = _("confirm_boot") % sel[0]
+        if img and not img.get("is_flash") and hasattr(self.engine, "check_box_model_mismatch"):
+            mm = self.engine.check_box_model_mismatch(img.get("name", ""))
+            if mm:
+                prompt = (_("box_mismatch_warn") % (mm[0], mm[1])) + "\n\n" + prompt
         self.session.openWithCallback(
             lambda confirmed: self._do_boot(confirmed, image_id),
             MessageBox,
-            _("confirm_boot") % sel[0],
+            prompt,
             MessageBox.TYPE_YESNO,
         )
 
@@ -298,6 +347,8 @@ class MizOSMultibootScreen(Screen):
     def open_tools_menu(self):
         options = [
             (_("btn_update"), "auto_update"),
+            (_("boot_diag"), "boot_diag"),
+            (_("move_to_egami"), "move_to_egami"),
             (_("startup_hub_title"), "startup_hub"),
             (_("startup_opt_egami"), "open_egami"),
             (_("egami_hide_menu"), "egami_hide_menu"),
@@ -314,15 +365,38 @@ class MizOSMultibootScreen(Screen):
         ]
         self.session.openWithCallback(self._handle_tool, ChoiceBox, title=_("btn_tools"), list=options)
 
+    def _do_move_to_egami(self, confirmed, image_id, label):
+        if not confirmed:
+            return
+        try:
+            self.engine.move_image_to_egami(image_id)
+            self.refresh_list()
+            self.session.open(MessageBox, _("move_to_egami_ok") % label, MessageBox.TYPE_INFO)
+        except Exception as err:
+            self.session.open(MessageBox, str(err), MessageBox.TYPE_ERROR)
+
     def _handle_tool(self, choice):
         if not choice:
             return
         action = choice[1]
         sel = self["list"].getCurrent()
         target_id = sel[1] if sel else None
+        target_label = sel[0] if sel else ""
 
         if action == "auto_update":
             self.open_updater()
+        elif action == "boot_diag":
+            self.session.open(MizOSBootDiagScreen, self.engine)
+        elif action == "move_to_egami":
+            if not target_id or target_id == "flash":
+                self.session.open(MessageBox, _("cannot_delete_flash"), MessageBox.TYPE_WARNING)
+                return
+            self.session.openWithCallback(
+                lambda ok: self._do_move_to_egami(ok, target_id, target_label),
+                MessageBox,
+                _("move_to_egami_confirm") % target_label,
+                MessageBox.TYPE_YESNO,
+            )
         elif action == "startup_hub":
             self.session.openWithCallback(
                 lambda res: _dispatch_after_hub(self.session, self.engine, self.images, res),
