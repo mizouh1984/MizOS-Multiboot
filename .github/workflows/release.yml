@@ -1,52 +1,17 @@
-name: Build and Release MizOs Multiboot
-
-on:
-  push:
-    tags:
-      - 'v*'
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Extract version
-        id: vars
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF#refs/tags/v}"
-          else
-            VERSION=$(cat VERSION 2>/dev/null || echo "1.0.0")
-          fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "tag=v$VERSION" >> $GITHUB_OUTPUT
-
-      - name: Build IPK and DEB packages
+- name: Build IPK and DEB packages
         run: |
           VERSION="${{ steps.vars.outputs.version }}"
           PKG_NAME="enigma2-plugin-extensions-mizos-multiboot"
-          mkdir -p dist
+          mkdir -p dist build
 
-          # إعداد هيكل الحزمة
-          mkdir -p build/CONTROL
-          mkdir -p build/usr/lib/enigma2/python/Plugins/Extensions/MizOsMultiboot
-
-          # نسخ ملفات البلوجن (عدّل المسار إذا كانت الملفات في مجلد آخر مثل src/)
-          if [ -d "usr/lib/enigma2/python/Plugins/Extensions/MizOsMultiboot" ]; then
-            cp -r usr/lib/enigma2/python/Plugins/Extensions/MizOsMultiboot/* build/usr/lib/enigma2/python/Plugins/Extensions/MizOsMultiboot/
-          elif [ -d "src" ]; then
-            cp -r src/* build/usr/lib/enigma2/python/Plugins/Extensions/MizOsMultiboot/
-          fi
-
-          # ملف control
-          cat <<EOF > build/CONTROL/control
+          # نسخ مجلدات المستودع الفعلية بالكامل كما هي (usr و etc و CONTROL)
+          [ -d "usr" ] && cp -r usr build/
+          [ -d "etc" ] && cp -r etc build/
+          if [ -d "CONTROL" ]; then
+            cp -r CONTROL build/
+          else
+            mkdir -p build/CONTROL
+            cat <<EOF > build/CONTROL/control
           Package: ${PKG_NAME}
           Version: ${VERSION}
           Section: misc
@@ -55,15 +20,24 @@ jobs:
           Maintainer: mizouh1984 <hamouzmizou1984@gmail.com>
           Description: MizOs Multiboot - Multi-image boot manager for Enigma2 receivers
           EOF
+          fi
 
-          # صلاحيات الملفات
-          chmod -R 755 build/usr/lib/enigma2/python/Plugins/Extensions/MizOsMultiboot/
+          # تحديث رقم الإصدار داخل ملف control تلقائياً
+          sed -i "s/^Version:.*/Version: ${VERSION}/" build/CONTROL/control
 
-          # بناء حزمة IPK (بصيغة ar القياسية لتفادي خطأ errno=84 في opkg)
+          # ضبط الصلاحيات للملفات والسكربتات
+          [ -d "build/usr" ] && chmod -R 755 build/usr
+          [ -d "build/etc" ] && chmod -R 755 build/etc
+          chmod 755 build/CONTROL/* 2>/dev/null || true
+
+          # بناء حزمة IPK (بصيغة ar القياسية لتفادي خطأ errno=84)
           mkdir -p tmp_ipk
           echo "2.0" > tmp_ipk/debian-binary
           tar --numeric-owner --owner=0 --group=0 -czf tmp_ipk/control.tar.gz -C build/CONTROL .
-          tar --numeric-owner --owner=0 --group=0 -czf tmp_ipk/data.tar.gz -C build usr
+          DATA_DIRS=""
+          [ -d "build/usr" ] && DATA_DIRS="$DATA_DIRS usr"
+          [ -d "build/etc" ] && DATA_DIRS="$DATA_DIRS etc"
+          tar --numeric-owner --owner=0 --group=0 -czf tmp_ipk/data.tar.gz -C build $DATA_DIRS
           (cd tmp_ipk && ar -r "../dist/${PKG_NAME}_${VERSION}_all.ipk" debian-binary control.tar.gz data.tar.gz)
 
           # بناء حزمة DEB (لأجهزة DreamOS)
@@ -71,41 +45,5 @@ jobs:
           mv tmp_deb/CONTROL tmp_deb/DEBIAN
           dpkg-deb --build tmp_deb "dist/${PKG_NAME}_${VERSION}_all.deb"
 
-      - name: Generate version.json
-        run: |
-          VERSION="${{ steps.vars.outputs.version }}"
-          REPO="${{ github.repository }}"
-          cat <<EOF > version.json
-          {
-            "version": "${VERSION}",
-            "name": "MizOs Multiboot",
-            "ipk_url": "https://github.com/${REPO}/releases/download/v${VERSION}/enigma2-plugin-extensions-mizos-multiboot_${VERSION}_all.ipk",
-            "deb_url": "https://github.com/${REPO}/releases/download/v${VERSION}/enigma2-plugin-extensions-mizos-multiboot_${VERSION}_all.deb",
-            "updated_at": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-          }
-          EOF
-
-      - name: Commit updated version.json
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add version.json
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Update version.json to ${{ steps.vars.outputs.version }}" && git push origin HEAD:main)
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.vars.outputs.tag }}
-          name: "MizOs Multiboot v${{ steps.vars.outputs.version }}"
-          generate_release_notes: true
-          files: |
-            dist/*.ipk
-            dist/*.deb
-          body: |
-            ## 🚀 MizOs Multiboot v${{ steps.vars.outputs.version }}
-            
-            إصدار جديد من بلوجن إدارة وتعدد الصور (**Multiboot**) لأجهزة **Enigma2**.
-            
-            ### 📦 التحميل والتثبيت
-            - حزمة **IPK** (لمعظم أجهزة Enigma2 مثل Vu+، Octagon، Zgemma، وغيرها): مرفقة بالأسفل.
-            - حزمة **DEB** (لأجهزة DreamOS): مرفقة بالأسفل.
+          # طباعة أحجام الحزم للتحقق في سجل Actions
+          ls -lh dist/
