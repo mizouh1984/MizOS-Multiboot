@@ -1,8 +1,8 @@
 #!/bin/sh
-# Build opkg .ipk package for MizOS Multiboot v1.4.5
+# Build opkg .ipk package for MizOS Multiboot v1.4.6
 set -e
 PKG="enigma2-plugin-extensions-mizos-multiboot"
-VER="1.4.5"
+VER="1.4.6"
 OUT="${PKG}_${VER}_all.ipk"
 BUILD_DIR="./_ipk_build"
 

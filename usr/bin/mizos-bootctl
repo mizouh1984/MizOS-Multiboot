@@ -1,5 +1,5 @@
 #!/bin/sh
-# mizos-bootctl — CLI helper for MizOS Multiboot v1.4.5
+# mizos-bootctl — CLI helper for MizOS Multiboot v1.4.6
 
 CMD="$1"
 shift
@@ -54,10 +54,15 @@ case "$CMD" in
       *.tar) tar -xf "$ARCHIVE" -C "$TMP_EXTRACT" || exit 1 ;;
       *) echo "[MizOS] Unsupported archive format"; exit 1 ;;
     esac
-    ROOTFS=$(find "$TMP_EXTRACT" -type f \( -name "rootfs.tar.bz2" -o -name "rootfs.tar.gz" -o -name "rootfs.tar" \) | head -n 1)
+    ROOTFS=$(find "$TMP_EXTRACT" -type f \( -name "rootfs.tar.bz2" -o -name "rootfs.tar.gz" -o -name "rootfs.tar.xz" -o -name "rootfs.tar" \) | head -n 1)
     if [ -n "$ROOTFS" ]; then
       echo "[MizOS] Unpacking inner rootfs: $ROOTFS"
-      tar -xf "$ROOTFS" -C "$TARGET" || exit 1
+      case "$ROOTFS" in
+        *.tar.bz2|*.tbz2) tar -xjf "$ROOTFS" -C "$TARGET" || exit 1 ;;
+        *.tar.gz|*.tgz) tar -xzf "$ROOTFS" -C "$TARGET" || exit 1 ;;
+        *.tar.xz) tar -xJf "$ROOTFS" -C "$TARGET" || exit 1 ;;
+        *) tar -xf "$ROOTFS" -C "$TARGET" || exit 1 ;;
+      esac
     else
       cp -af "$TMP_EXTRACT"/. "$TARGET/"
     fi

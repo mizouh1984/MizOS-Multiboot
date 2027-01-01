@@ -1,4 +1,4 @@
-# MizOS Multiboot v1.4.5
+# MizOS Multiboot v1.4.6
 
 بلوجن متعدد الإقلاع (**Multiboot**) لأجهزة **Enigma2** لتثبيت عدة صور والتنقل بينها مثل OpenMultiboot وNeoBoot وEGAMI MultiBoot.
 

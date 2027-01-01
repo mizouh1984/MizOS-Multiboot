@@ -136,6 +136,7 @@ class MizOSInstallScreen(Screen):
         archive_path = selected[1]
         slot_id = sanitize_slot_id(archive_path)
         self.pending_slot_id = slot_id
+        self.pending_target_dir = self.engine.get_preferred_install_dir(slot_id)
         self.installed_slot_id = None
         cmd = self.engine.build_install_command(
             archive_path,
@@ -145,7 +146,8 @@ class MizOSInstallScreen(Screen):
             copy_picons=config.plugins.mizos.copy_picons.value,
         )
         self.installing = True
-        self._log_text = "$ %s\n" % cmd
+        loader_name = self.engine.detect_active_bootloader() if hasattr(self.engine, "detect_active_bootloader") else "mizos"
+        self._log_text = "[MizOS] Bootloader: %s\n[MizOS] Target: %s\n$ %s\n" % (loader_name, self.pending_target_dir, cmd)
         self["status"].setText(_("install_started"))
         self["log"].setText(self._log_text)
         self.container.execute(cmd)
@@ -170,6 +172,13 @@ class MizOSInstallScreen(Screen):
             self["status"].setText(_("install_done"))
             self["key_green"].setText(_("install_btn_boot"))
             msg = _("install_done_ask") % self.installed_slot_id
+            if hasattr(self.engine, "check_box_model_mismatch"):
+                try:
+                    mm = self.engine.check_box_model_mismatch(self.installed_slot_id)
+                    if mm:
+                        msg = (_("box_mismatch_warn") % (mm[0], mm[1])) + "\n\n" + msg
+                except Exception:
+                    pass
             self.session.openWithCallback(
                 self._confirm_boot_installed,
                 MessageBox,
@@ -187,6 +196,10 @@ class MizOSInstallScreen(Screen):
         slot_id = self.installed_slot_id
         try:
             self.engine.set_next_boot(slot_id)
+            handoffs = self.engine.get_last_boot_handoff() if hasattr(self.engine, "get_last_boot_handoff") else []
+            if not handoffs:
+                self.session.open(MessageBox, _("boot_no_handoff"), MessageBox.TYPE_WARNING)
+                return
             try:
                 self.session.open(TryQuitMainloop, 2)
             except Exception:
